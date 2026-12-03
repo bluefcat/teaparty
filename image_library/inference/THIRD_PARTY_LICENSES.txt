@@ -26,8 +26,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-The CAFormer/MetaFormer implementation also includes the original Garena Online
-Private Limited 2022 Apache License 2.0 notice retained in
-models/caformer/metaformer_baselines.py. Its source notes that some
-implementations are modified from timm. The full Apache 2.0 license is at
+The CAFormer/MetaFormer inference graph is derived from code copyright 2022
+Garena Online Private Limited, licensed under Apache License 2.0, including
+implementations modified from timm. The full Apache 2.0 license is at
 https://www.apache.org/licenses/LICENSE-2.0.

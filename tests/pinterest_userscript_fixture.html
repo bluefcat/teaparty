@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="mori-token" content="userscript-test-token">
+<title>Pinterest userscript regression tests</title>
+<style>
+  body { margin: 0; font: 16px system-ui; }
+  #card, #secondCard { position: absolute; top: 90px; left: 50px; width: 260px; height: 300px; }
+  #secondCard { left: 340px; }
+  #card img, #secondCard img, #overlay, #secondOverlay { position: absolute; inset: 0; width: 260px; height: 300px; }
+  #overlay, #secondOverlay { background: transparent; }
+  #results { margin: 420px 24px 24px; white-space: pre-wrap; }
+  iframe { display: none; }
+</style>
+<h1>Pinterest userscript regression tests</h1>
+<div id="card" data-test-id="gated-pin-rep"><div data-test-id="gated-pin-image"><img id="pin"><div id="overlay"></div></div></div>
+<div id="secondCard" data-test-id="gated-pin-rep"><img id="secondPin"><div id="secondOverlay"></div></div>
+<iframe id="otherRealm"></iframe>
+<pre id="results">Running…</pre>
+<script>
+  const baseImage = 'https://i.pinimg.com/236x/aa/bb/cc/fixture.jpg';
+  const originalImage = baseImage.replace('/236x/', '/originals/');
+  const pin = document.querySelector('#pin');
+  const overlay = document.querySelector('#overlay');
+  const card = document.querySelector('#card');
+  const secondPin = document.querySelector('#secondPin');
+  const secondOverlay = document.querySelector('#secondOverlay');
+  const secondImage = baseImage.replace('fixture', 'fixture-second');
+  pin.src = baseImage;
+  secondPin.src = secondImage;
+  pin.srcset = [236, 474, 736].map((w, i) => `${baseImage.replace('/236x/', `/${w}x/`)} ${i + 1}x`).concat(`${originalImage} 4x`).join(', ');
+  // Pinterest's overlay stops bubbling. The userscript must listen in capture.
+  overlay.addEventListener('pointermove', ev => ev.stopPropagation());
+  const testState = { urls: [], uploads: [], failOriginal: false, invalidImage: false, serverError: false, mutate: false, duplicate: false, postGate: null };
+  const values = new Map([['teaparty_local_url_v1', location.origin]]);
+  window.GM_getValue = (key, fallback) => values.get(key) ?? fallback;
+  window.GM_setValue = (key, value) => values.set(key, value);
+  window.GM_registerMenuCommand = () => {};
+  const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='), c => c.charCodeAt(0));
+  window.GM_xmlhttpRequest = options => {
+    const controller = new AbortController();
+    queueMicrotask(async () => {
+      try {
+        if (options.url.startsWith('https://i.pinimg.com/')) {
+          testState.urls.push(options.url);
+          if (testState.failOriginal && options.url.includes('/originals/')) {
+            options.onload({ status: 404 }); return;
+          }
+          const ImageBytes = document.querySelector('#otherRealm').contentWindow.Uint8Array;
+          const bytes = new ImageBytes(testState.invalidImage ? 32 : png.length);
+          if (!testState.invalidImage) bytes.set(png);
+          options.onload({ status: 200, response: bytes.buffer, responseHeaders: 'Content-Type: image/png' });
+          return;
+        }
+        if (options.method === 'POST') {
+          if (!(options.data instanceof Blob)) throw new Error('Upload is not a Blob');
+          testState.uploads.push(options);
+          if (testState.postGate && testState.uploads.length === 1) await testState.postGate;
+          if (testState.serverError) {
+            options.onload({ status: 400, responseText: JSON.stringify({ error: 'fixture upload error' }) }); return;
+          }
+        }
+        const response = await fetch(options.url, {
+          method: options.method, headers: options.headers, body: options.data, signal: controller.signal,
+        });
+        const text = await response.text();
+        if (testState.mutate && options.method === 'GET') {
+          pin.src = baseImage.replace('fixture', 'recycled'); pin.srcset = '';
+        }
+        options.onload({ status: response.status, responseText: testState.duplicate && options.method === 'POST' ? '{"ok":true,"duplicate":true}' : text });
+      } catch (error) { options.onerror(error); }
+    });
+    return { abort: () => controller.abort() };
+  };
+</script>
+<script src="/userscript.js"></script>
+<script>
+  (async () => {
+    const results = document.querySelector('#results');
+    const root = document.querySelector('#latte-teaparty-root').shadowRoot;
+    const button = root.querySelector('button');
+    const toast = root.querySelector('[role="status"]');
+    const lines = [];
+    const assert = (value, message) => { if (!value) throw new Error(message); };
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const hover = async (x = 180, y = 180, target = overlay) => {
+      target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, composed: true, clientX: x, clientY: y }));
+      await frame();
+    };
+    const wait = async predicate => {
+      const deadline = performance.now() + 8000;
+      while (!predicate()) {
+        if (performance.now() > deadline) throw new Error('Test timed out: ' + toast.textContent);
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+    };
+    const click = async message => { button.click(); await wait(() => !button.disabled && toast.textContent.includes(message)); };
+    const reset = () => { testState.urls = []; testState.uploads = []; };
+    const pass = label => { lines.push('PASS ' + label); results.textContent = lines.join('\n'); };
+    try {
+      await hover();
+      assert(button.style.display === 'block', 'No hover button through gated overlay');
+      const r = button.getBoundingClientRect();
+      await hover(r.x + r.width / 2, r.y + r.height / 2);
+      assert(button.style.display === 'block', 'Button disappeared when approached');
+      pass('gated card, capture listener, and pointer transition to button');
+
+      await click('업로드했습니다');
+      assert(testState.urls[0] === originalImage, 'Explicit original not selected first');
+      assert(testState.uploads.length === 1, 'No upload');
+      assert(testState.uploads[0].headers['X-File-Name'] === 'fixture.png', 'Filename did not follow byte signature');
+      assert(toast.textContent.includes('업로드했습니다'), 'Server did not accept image bytes/token');
+      assert(toast.textContent.includes('분석을 시작합니다'), 'Immediate analysis was not reported');
+      pass('cross-realm ArrayBuffer → Blob → real HTTP upload with exact bytes/token');
+
+      reset();
+      let releaseFirst;
+      testState.postGate = new Promise(resolve => { releaseFirst = resolve; });
+      try {
+        button.click();
+        await wait(() => testState.uploads.length === 1);
+        assert(button.disabled && button.textContent === '전송 중…', 'Current image can be submitted twice');
+        await hover(460, 180, secondOverlay);
+        assert(!button.disabled, 'Second image cannot be submitted while the first uploads');
+        button.click();
+        assert(button.disabled && button.textContent === '전송 대기 중', 'Queued image has no status');
+        assert(toast.textContent.includes('Pinterest 전송 대기열'), 'Local queue admission was not reported');
+        button.click();
+        assert(testState.uploads.length === 1, 'Queued image was sent before the first upload finished');
+        secondPin.src = secondImage.replace('fixture-second', 'recycled-second');
+      } finally {
+        releaseFirst();
+      }
+      await wait(() => toast.textContent.includes('TEA PARTY 분석 대기열'));
+      assert(testState.uploads.length === 2, 'Queued image was skipped or sent twice');
+      assert(testState.uploads[1].headers['X-File-Name'] === 'fixture-second.png', 'Queued image changed after recycling');
+      assert(testState.urls.join(',') === [originalImage, secondImage.replace('/236x/', '/originals/')].join(','),
+        'Downloads did not follow click order');
+      pass('second pin stays selectable, waits in click order, and reports the server queue');
+      testState.postGate = null;
+
+      reset(); testState.failOriginal = true; testState.duplicate = true;
+      pin.srcset = [236, 1200, 474, 736].map(w => `${baseImage.replace('/236x/', `/${w}x/`)} ${w}w`).join(', ');
+      await hover(); await click('이미 TEA PARTY');
+      assert(testState.urls.length === 2 && testState.urls[1].includes('/1200x/'), 'Fallback is not the highest resolution');
+      assert(toast.textContent.includes('이미 TEA PARTY'), 'Duplicate was not reported');
+      pass('original 404 → largest fallback, without retrying duplicate URLs');
+
+      reset(); testState.failOriginal = false; testState.duplicate = false; testState.mutate = true;
+      await hover(); await click('업로드했습니다');
+      assert(testState.urls[0] === originalImage && !testState.urls.some(url => url.includes('recycled')), 'Virtualized image changed upload target');
+      pass('image identity stays fixed when Pinterest recycles the element');
+      testState.mutate = false; pin.src = baseImage;
+
+      reset(); testState.invalidImage = true;
+      await hover(); await click('지원되지 않는');
+      assert(testState.uploads.length === 0 && toast.textContent.includes('지원되지 않는'), 'Invalid image rejection was not reported');
+      pass('invalid bytes rejected, button usable after failure');
+      testState.invalidImage = false;
+
+      reset(); testState.serverError = true;
+      await hover(); await click('fixture upload error');
+      assert(toast.textContent.includes('fixture upload error') && !button.disabled, 'Server error lost');
+      pass('TEA PARTY errors displayed and the image remains selectable');
+      testState.serverError = false;
+
+      card.removeAttribute('data-test-id');
+      card.firstElementChild.removeAttribute('data-test-id');
+      const deep = document.createElement('div');
+      let parent = deep;
+      for (let i = 0; i < 6; i++) { const next = document.createElement('div'); parent.append(next); parent = next; }
+      parent.append(overlay); card.append(deep);
+      await hover();
+      assert(button.style.display === 'block', 'Generic overlay ancestors not supported');
+      pass('generic wrappers with a deeply nested overlay');
+
+      pin.src = ''; pin.srcset = ''; pin.setAttribute('data-src', baseImage);
+      await hover();
+      assert(button.style.display === 'block', 'Lazy image not detected');
+      pass('lazy-loaded data-src images');
+
+      card.setAttribute('data-test-id', 'pinner-avatar');
+      await hover();
+      assert(button.style.display === 'none', 'Avatar incorrectly treated as a pin');
+      pass('profile avatars excluded');
+      results.dataset.result = 'passed';
+    } catch (error) {
+      lines.push('FAIL ' + error.stack); results.textContent = lines.join('\n'); results.dataset.result = 'failed';
+    }
+  })();
+</script>
+</html>

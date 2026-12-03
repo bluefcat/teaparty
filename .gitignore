@@ -6,3 +6,6 @@ data/
 samples/
 .pytest_cache/
 *.ckpt
+/target/
+/.runtime/
+/tests/node_modules/

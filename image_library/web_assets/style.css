@@ -214,6 +214,19 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline-color:#D9A
 .folder-tile-art span{color:#C4A08B}
 .tile-action{color:#A87255}
 .scan-card{border-color:#EDD8CA}
+.scan-overview{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:10px;
+  margin-top:12px;padding:9px 10px;border-radius:10px;background:var(--light);
+}
+.scan-overview span{display:block;font-size:11px;color:var(--ink)}
+.scan-overview strong{
+  display:block;margin-top:3px;font-size:13px;line-height:1.35;color:var(--ink);
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+.scan-progress-label{align-items:center;gap:8px;margin-top:10px}
+.scan-progress-label .progress-track{flex:1;min-width:0;margin:0}
+.scan-progress-label strong{min-width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+.scan-content .scan-times{margin-top:8px}
 .progress-track>div{background:linear-gradient(90deg,#DBAB8E,#A86B4D)}
 .toast{background:#78513F;color:white;box-shadow:0 8px 24px #62402D29}
 .toast.success{background:#93634C}

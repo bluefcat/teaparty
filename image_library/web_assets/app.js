@@ -23,7 +23,7 @@
   const basename = path => String(path||'').split(/[\\/]/).filter(Boolean).pop() || String(path||'');
   const media = (id, full=false, stamp=0) => `/api/media/${id}?token=${encodeURIComponent(token)}&full=${full?1:0}&v=${stamp||0}`;
   const state = {
-    query:'',mode:'tag',sort:'newest',digest:null,points:{},tolerance:35,
+    query:'',mode:'tag',sort:'newest',randomSeed:null,digest:null,points:{},tolerance:35,
     paint:'#E8A5C8',tool:'draw',images:[],total:0,page:0,limit:100,loaded:false,loading:false,searchSeq:0,
     allTags:[],resolvedTags:[],selectedId:null,related:[],relatedSourceId:null,activeTab:'library',
     serviceState:null,revision:0,searchCache:new Map(),lastSearch:'',paintDown:false,collapsed:false,refreshAt:0,dismissedScanRevision:null,
@@ -93,7 +93,6 @@
   }
   let scrollBeforeDetail=0;
   let wheelHue=0, wheelWeights=[1,0,0], wheelDrag=null;
-  let pollTimer;
   async function api(path, body=null, method='POST') {
     const r = await fetch(path, { method: body === null && method === 'GET' ? 'GET' : 'POST',
       headers: {'X-MORI-Token':token, ...(body!==null?{'Content-Type':'application/json'}:{})},
@@ -110,7 +109,7 @@
   }
   const fail = e => { console.error(e);toast(e.message||String(e),'error'); };
   function currentSnapshot(){
-    return {query:state.query,mode:state.mode,sort:state.sort,digest:state.digest,
+    return {query:state.query,mode:state.mode,sort:state.sort,randomSeed:state.randomSeed,digest:state.digest,
       points:JSON.parse(JSON.stringify(state.points)),tolerance:state.tolerance,
       selectedId:state.selectedId,relatedSourceId:state.relatedSourceId,
       scroll:state.selectedId?scrollBeforeDetail:window.scrollY,
@@ -150,7 +149,7 @@
     ++state.searchSeq;
     closeAllModals();
     state.query=snap.query||'';state.mode=snap.mode||'tag';
-    state.sort=snap.sort||'newest';state.digest=snap.digest||null;
+    state.sort=snap.sort||'newest';state.randomSeed=snap.randomSeed??null;state.digest=snap.digest||null;
     state.points=structuredClone(snap.points||{});state.tolerance=snap.tolerance??35;
     state.selectedId=null;state.relatedSourceId=null;state.activeTab='library';
     $('searchInput').value=state.query;$('mode').value=state.mode;$('sortOrder').value=state.sort;
@@ -186,15 +185,18 @@
     },120);
   },{passive:true});
   function searchPayload(page){
-    return {query:state.query,mode:state.mode,points:Object.entries(state.points)
+    const payload={query:state.query,mode:state.mode,points:Object.entries(state.points)
       .map(([pos,rgb])=>{const [x,y]=pos.split(',').map(Number);return {x,y,rgb};}),
       tolerance:state.tolerance,digest:state.digest,sort:state.sort,page,limit:state.limit};
+    if(state.sort==='random')payload.random_seed=state.randomSeed;
+    return payload;
   }
   const cacheKey=()=>JSON.stringify(searchPayload(0));
   async function doSearch({push=false,preserve=false,restoreScroll=null}={}){
     if(push)pushHistory();
     state.activeTab='library';state.relatedSourceId=null;setNav('library');
     state.query=$('searchInput').value.trim();state.mode=$('mode').value;
+    if(state.sort==='random'&&state.randomSeed===null)state.randomSeed=crypto.getRandomValues(new Uint32Array(1))[0];
     if(!preserve){state.images=[];state.page=0;state.total=0;state.loaded=false;$('gallery').replaceChildren();}
     let seq=++state.searchSeq, key=cacheKey();
     state.loading=true;
@@ -225,7 +227,8 @@
       if(seq!==state.searchSeq)return;
       state.images.push(...result.images);state.page=next;state.loaded=state.images.length>=result.total||!result.images.length;
       renderImages(false);
-    }catch(e){fail(e);}finally{state.loading=false;}
+    }catch(e){if(seq===state.searchSeq)fail(e);}
+    finally{if(seq===state.searchSeq)state.loading=false;}
   }
   function renderToolbar(){
     $('resultCount').textContent=`${fmt(state.total)} IMAGES`;
@@ -591,8 +594,10 @@
   }
   async function startScan(){
     const folder=$('manualFolder').value.trim();if(!folder){toast('이미지 폴더를 선택해 주세요.','error');return;}
-    try{await api('/api/scan',{folder});closeModal('folderModal');state.digest=null;
-      toast('폴더 분석을 시작했습니다.');await refreshState();restoreGallery();await doSearch();}
+    try{const data=await api('/api/scan',{folder});closeModal('folderModal');
+      toast(data.queued?'폴더를 분석 대기열에 추가했습니다.':'폴더 분석을 시작했습니다.');
+      if(data.queued){await refreshState();return;}
+      state.digest=null;await refreshState();restoreGallery();await doSearch();}
     catch(e){fail(e);}
   }
   async function uploadSingleImage(event){
@@ -601,36 +606,50 @@
     input.value='';
     if(!file)return;
     if(file.size>40*1024*1024){toast('이미지는 최대 40MB까지 추가할 수 있습니다.','error');return;}
-    if(state.serviceState?.scan?.running){toast('분석이 끝난 후 이미지를 추가해 주세요.','error');return;}
-    const button=$('addImage');button.disabled=true;
     try{
       const response=await fetch('/api/upload_image',{
         method:'POST',headers:{'X-MORI-Token':token,'X-File-Name':encodeURIComponent(file.name),
                                   'Content-Type':'application/octet-stream'},body:file});
       const data=await response.json();
       if(!response.ok||data.error)throw new Error(data.error||`이미지 업로드 실패 (${response.status})`);
+      if(data.duplicate){toast('동일한 이미지가 이미 등록되었거나 분석 대기 중입니다.');return;}
+      if(data.queued){toast('이미지를 분석 대기열에 추가했습니다.');await refreshState();return;}
       pushHistory();closeDetail(false);state.digest=null;state.query='';
       $('searchInput').value='';state.points={};renderPaint();restoreGallery();
       await refreshState();await doSearch();
-      toast(data.duplicate ? '동일한 이미지는 이미 등록되어 있어 건너뛰었습니다.' : '내부 저장소에 이미지를 추가했습니다. 분석이 시작됩니다.');
-    }catch(e){fail(e);}finally{button.disabled=false;}
+      toast('이미지를 추가했습니다. 분석을 시작합니다.');
+    }catch(e){fail(e);}
   }
   const seconds=n=>{if(n==null)return '계산 중';const total=Math.max(0,Math.round(n)),mins=Math.floor(total/60),sec=total%60;return mins?`${mins}분 ${String(sec).padStart(2,'0')}초`:`${sec}초`;};
+  const scanTitles={preparing:'이미지 준비 중',copying:'폴더 복사 중',analyzing:'이미지 분석 중'};
+  let scanStateRequest=0, scanStateApplied=0;
   async function refreshState(){
+    const request=++scanStateRequest;
     try{
-      const data=await apiGet('/api/state');const old=state.serviceState?.scan?.revision;
+      const data=await apiGet('/api/state');
+      if(request<scanStateApplied)return;
+      scanStateApplied=request;
+      const old=state.serviceState?.scan?.revision;
       state.serviceState=data;renderFooter();
       const scan=data.scan;const active=scan.running||scan.summary;
       if(scan.running)state.dismissedScanRevision=null;
       $('scanCard').hidden=!active||(!scan.running&&state.dismissedScanRevision===scan.revision);
       $('closeScan').hidden=scan.running||!scan.summary;
-      $('scanTitle').textContent=scan.running?'폴더 분석 중':(scan.summary||'분석 결과');
-      $('scanFolder').textContent=scan.running?basename(scan.folder):(scan.status||'분석 종료');
-      $('scanCount').textContent=`${fmt(scan.completed)} / ${fmt(scan.total)} 장`;
-      const pct=scan.total?Math.round(scan.completed/scan.total*100):0;
+      $('scanTitle').textContent=scan.summary||scanTitles[scan.phase]||'이미지 분석 중';
+      $('scanFolder').textContent=scan.summary?scan.status:basename(scan.folder);
+      $('scanCountLabel').textContent=scan.summary?'마지막 작업':'현재 작업';
+      $('scanCount').textContent=scan.total==null?(scan.summary?'—':'장수 확인 중'):`${fmt(scan.completed)} / ${fmt(scan.total)}장`;
+      const waiting=[];
+      if(scan.queued_images||!scan.queued_folders)waiting.push(`${fmt(scan.queued_images)}장`);
+      if(scan.queued_folders)waiting.push(`폴더 ${fmt(scan.queued_folders)}개`);
+      $('scanQueue').textContent=waiting.join(' · ');
+      const pct=scan.total>0?Math.round(scan.completed/scan.total*100):0;
+      $('scanMeter').hidden=!(scan.total>0);
+      $('scanMeter').setAttribute('aria-valuenow',pct);
       $('scanPercent').textContent=`${pct}%`;$('scanProgress').style.width=`${pct}%`;
       $('scanElapsed').textContent=`경과 ${seconds(scan.elapsed)}`;
-      $('scanRemaining').textContent=scan.running?`남은 시간 ${seconds(scan.remaining)}`:scan.status;
+      $('scanRemaining').hidden=!scan.running||!!scan.summary||scan.phase==='copying'||scan.phase==='preparing';
+      $('scanRemaining').textContent=`남은 시간 ${seconds(scan.remaining)}`;
       $('stopScan').disabled=!scan.running;
       $('stopScan').style.display=scan.running?'':'none';
       // Refresh indexing results no more than once every few seconds; never interrupt a detail view.
@@ -654,7 +673,7 @@
     $('searchButton').onclick=()=>{if(state.selectedId)closeDetail(true);state.digest=null;restoreGallery();doSearch({push:true});};
     $('searchInput').addEventListener('keydown',e=>{if(e.key==='Enter'){$('searchButton').click();}});
     $('mode').onchange=()=>{state.mode=$('mode').value;const input=$('searchInput');input.placeholder=state.mode==='natural'?'예: 분홍색 머리에 기타를 연주하는 소녀':'태그로 찾아보세요. 예: 1girl, blue eyes';};
-    $('sortOrder').onchange=e=>{pushHistory();state.sort=e.target.value;doSearch();};
+    $('sortOrder').onchange=e=>{pushHistory();state.sort=e.target.value;state.randomSeed=null;doSearch();};
     $('activeFilters').addEventListener('click',e=>{
       const tag=e.target.closest('[data-remove-tag]');
       if(tag){pushHistory();const name=tag.dataset.removeTag;state.query=state.query.split(',').map(x=>x.trim()).filter(x=>normalize(x)!==normalize(name)).join(', ');$('searchInput').value=state.query;doSearch();}
@@ -696,7 +715,13 @@
     $('openLocation').onclick=()=>launchOriginal(true);$('sameHash').onclick=sameHash;$('seeSimilar').onclick=seeSimilar;
     $('saveSettings').onclick=saveSettings;$('chooseNativeFolder').onclick=chooseNative;$('startFolderScan').onclick=startScan;
     $('openLog').onclick=openLogs;$('stopScan').onclick=async()=>{try{await api('/api/stop',{});toast('분석 중지를 요청했습니다.');}catch(e){fail(e);}};
-    $('collapseScan').onclick=()=>{state.collapsed=!state.collapsed;$('scanCard').classList.toggle('compact',state.collapsed);$('collapseScan').textContent=state.collapsed?'+':'−';};
+    $('collapseScan').onclick=()=>{
+      state.collapsed=!state.collapsed;
+      $('scanCard').classList.toggle('compact',state.collapsed);
+      $('collapseScan').setAttribute('aria-expanded',!state.collapsed);
+      $('collapseScan').setAttribute('aria-label',state.collapsed?'분석 카드 펼치기':'분석 카드 접기');
+      $('collapseScan').textContent=state.collapsed?'+':'−';
+    };
     $('closeScan').onclick=()=>{
       const scan=state.serviceState?.scan;
       if(!scan||scan.running)return;
@@ -710,8 +735,6 @@
       }
       if((e.ctrlKey||e.metaKey)&&e.key==='f'){e.preventDefault();$('searchInput').focus();}
     });
-    const intersection = new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))loadMore();},{rootMargin:'800px'});
-    intersection.observe($('loadSentinel'));
     const masonryResize=new ResizeObserver(()=>{reflowMasonry($('gallery'));reflowMasonry($('similarGrid'));});
     masonryResize.observe($('gallery'));masonryResize.observe($('similarGrid'));
   }
@@ -723,7 +746,9 @@
     await refreshState();
     if(saved)await restoreBrowserView(saved);else await doSearch();
     if(!history.state?.mori)history.replaceState(historyRecord(currentSnapshot()),'',routeURL(currentSnapshot()));
-    pollTimer=setInterval(refreshState,1800);
+    const intersection = new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))loadMore();},{rootMargin:'800px'});
+    intersection.observe($('loadSentinel'));
+    setInterval(refreshState,1800);
   }
   init().catch(fail);
 })();

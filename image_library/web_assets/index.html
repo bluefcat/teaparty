@@ -56,7 +56,7 @@
         <button class="minimal-button" id="resetFilters"><span data-icon="rotate"></span> 초기화</button>
         <div class="filters-spacer"></div>
         <label class="result-word" id="resultWord">전체 이미지</label>
-        <select id="sortOrder" aria-label="정렬"><option value="newest">등록일 (최신순)</option><option value="oldest">등록일 (오래된순)</option><option value="name">이름순</option><option value="largest">크기순</option></select>
+        <select id="sortOrder" aria-label="정렬"><option value="newest">등록일 (최신순)</option><option value="oldest">등록일 (오래된순)</option><option value="name">이름순</option><option value="largest">크기순</option><option value="random">랜덤</option></select>
         <button class="export-button" id="exportButton"><span data-icon="download"></span> JSON 내보내기</button>
       </div>
       <section class="gallery-wrap" id="gallerySection" aria-label="이미지 갤러리">
@@ -109,7 +109,25 @@
 
   <div class="modal-backdrop" id="folderModal" hidden><div class="folder-dialog" role="dialog" aria-modal="true" aria-labelledby="folderTitle"><div class="modal-heading"><div><div class="eyebrow">ADD IMAGES</div><h2 id="folderTitle">폴더에서 이미지 가져오기</h2></div><button class="icon-button" data-close="folder"><span data-icon="x"></span></button></div><p>선택한 폴더와 하위 폴더의 이미지를 하나의 라이브러리로 가져옵니다. 프로그램 내부에 별도의 폴더를 만들지 않으며 원본은 그대로 유지됩니다.</p><button class="folder-picker" id="chooseNativeFolder"><span data-icon="folder"></span><span>Windows 폴더 선택 창 열기<small>또는 아래에 폴더 경로를 직접 입력하세요.</small></span><span>↗</span></button><div class="field full"><label for="manualFolder">폴더 경로</label><input id="manualFolder" placeholder="예: D:\Images\Illustration"></div><div class="modal-footer"><button class="outline-button" data-close="folder">취소</button><button class="primary-button" id="startFolderScan">폴더 분석 시작</button></div></div></div>
 
-  <div class="scan-card" id="scanCard" hidden><div class="scan-card-top"><div class="scan-icon"><span data-icon="folder"></span></div><div class="scan-heading"><strong id="scanTitle">폴더 분석 중</strong><small id="scanFolder">이미지를 준비하는 중…</small></div><button class="minimal-button" id="collapseScan" aria-label="분석 카드 접기">−</button><button class="scan-close" id="closeScan" aria-label="분석 완료 알림 닫기" title="닫기" hidden><span data-icon="x"></span></button></div><div class="scan-content" id="scanContent"><div class="scan-progress-label"><span id="scanCount">0 / 0 장</span><strong id="scanPercent">0%</strong></div><div class="progress-track"><div id="scanProgress"></div></div><div class="scan-times"><span id="scanElapsed">경과 시간 계산 중</span><span id="scanRemaining">남은 시간 계산 중</span></div><div class="scan-buttons"><button id="stopScan" class="outline-danger">중지</button><button id="openLog" class="outline-button">분석 로그</button></div></div></div>
+  <div class="scan-card" id="scanCard" hidden>
+    <div class="scan-card-top">
+      <div class="scan-icon"><span data-icon="folder"></span></div>
+      <div class="scan-heading"><strong id="scanTitle"></strong><small id="scanFolder"></small></div>
+      <button class="minimal-button" id="collapseScan" aria-label="분석 카드 접기" aria-expanded="true" aria-controls="scanContent">−</button>
+      <button class="scan-close" id="closeScan" aria-label="분석 완료 알림 닫기" title="닫기" hidden><span data-icon="x"></span></button>
+    </div>
+    <div class="scan-overview">
+      <div><span id="scanCountLabel">현재 작업</span><strong id="scanCount"></strong></div>
+      <div><span>대기 중</span><strong id="scanQueue"></strong></div>
+    </div>
+    <div class="scan-content" id="scanContent">
+      <div class="scan-progress-label" id="scanMeter" role="progressbar" aria-label="현재 작업 진행률" hidden>
+        <div class="progress-track"><div id="scanProgress"></div></div><strong id="scanPercent"></strong>
+      </div>
+      <div class="scan-times"><span id="scanElapsed"></span><span id="scanRemaining"></span></div>
+      <div class="scan-buttons"><button id="stopScan" class="outline-danger">중지</button><button id="openLog" class="outline-button">분석 로그</button></div>
+    </div>
+  </div>
   <div class="toast-stack" id="toasts" aria-live="polite"></div>
   <script src="/app.js" defer></script>
 </body>

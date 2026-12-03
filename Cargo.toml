@@ -1,0 +1,47 @@
+[package]
+name = "teaparty"
+version = "0.1.0"
+edition = "2024"
+build = "server/build.rs"
+default-run = "teaparty"
+
+[lib]
+path = "server/lib.rs"
+
+[[bin]]
+name = "teaparty"
+path = "server/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = "0.4"
+ctrlc = "3"
+subtle = "2"
+hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "rayon"] }
+lru = "0.16"
+nom = "7"
+onnx-protobuf = "0.2.3"
+open = "5"
+ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "load-dynamic", "cuda"] }
+parking_lot = "0.12"
+percent-encoding = "2"
+protobuf = "=3.4.0"
+rayon = "1"
+repugnant-pickle = "0.0.1"
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tiny_http = "0.12"
+trash = "5"
+ureq = { version = "2", features = ["json"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+walkdir = "2"
+zip = { version = "4", default-features = false, features = ["deflate"] }
+half = "2"
+
+[build-dependencies]
+cc = "1"
